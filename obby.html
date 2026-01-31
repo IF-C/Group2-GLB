@@ -1,0 +1,967 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>3D music obby</title>
+  <style>
+    html, body { height: 100%; margin: 0; }
+    body { background: #b8d8ff; color: #333; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; overflow: hidden; }
+    #hud { position: absolute; top: 16px; left: 16px; z-index: 10; background: linear-gradient(135deg, rgba(255,255,255,0.12), rgba(255,255,255,0.04)); padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.15); box-shadow: 0 6px 20px rgba(0,0,0,0.25); }
+    #hud h1 { margin: 0 0 6px 0; font-size: 16px; letter-spacing: 0.5px; }
+    #hud p { margin: 2px 0; font-size: 14px; opacity: 0.95; }
+    #msg { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); background: linear-gradient(135deg, rgba(0,0,0,0.6), rgba(0,0,0,0.35)); padding: 8px 12px; border-radius: 10px; font-size: 14px; z-index: 10; border: 1px solid rgba(255,255,255,0.1); }
+    canvas { display: block; }
+    .checkpointLabel { position: absolute; transform: translate(-50%, -50%); color: #ffd36b; font-weight: 600; text-shadow: 0 1px 3px rgba(0,0,0,0.6); }
+  </style>
+</head>
+<body>
+  <div id="hud">
+<h1>3D music obby</h1>
+    <p>Controls: `WASD` to move, `Space` to jump, `R` to respawn</p>
+    <p id="progress">Checkpoint: 0 / 8</p>
+    <button id="viewToggle" style="margin-top:8px;padding:6px 10px;border-radius:8px;border:1px solid rgba(0,0,0,0.2);background:rgba(255,255,255,0.8);cursor:pointer;">First Person</button>
+    <button id="mobileToggle" style="margin-left:8px;margin-top:8px;padding:6px 10px;border-radius:8px;border:1px solid rgba(0,0,0,0.2);background:rgba(255,255,255,0.8);cursor:pointer;">Mobile Mode</button>
+  </div>
+  <!-- Touch joystick for mobile mode -->
+  <div id="joystick" style="position:absolute;left:24px;bottom:24px;width:120px;height:120px;border-radius:60px;background:rgba(255,255,255,0.25);border:1px solid rgba(0,0,0,0.2);box-shadow:0 6px 20px rgba(0,0,0,0.25);z-index:10;display:none;touch-action:none;">
+    <div id="stick" style="position:absolute;left:45px;top:45px;width:30px;height:30px;border-radius:15px;background:rgba(255,255,255,0.9);border:1px solid rgba(0,0,0,0.25);"></div>
+  </div>
+  <div id="msg"></div>
+
+  <!-- Touch joystick for mobile mode -->
+  <div id="joystick" style="position:absolute;left:24px;bottom:24px;width:120px;height:120px;border-radius:60px;background:rgba(255,255,255,0.25);border:1px solid rgba(0,0,0,0.2);box-shadow:0 6px 20px rgba(0,0,0,0.25);z-index:10;display:none;touch-action:none;">
+    <div id="stick" style="position:absolute;left:45px;top:45px;width:30px;height:30px;border-radius:15px;background:rgba(255,255,255,0.9);border:1px solid rgba(0,0,0,0.25);"></div>
+  </div>
+  <!-- Mobile jump button -->
+  <button id="jumpBtn" style="position:absolute;right:24px;bottom:28px;padding:10px 16px;border-radius:10px;border:1px solid rgba(0,0,0,0.2);background:rgba(255,255,255,0.9);box-shadow:0 6px 20px rgba(0,0,0,0.25);z-index:10;display:none;touch-action:none;">Jump</button>
+
+  <script src="https://unpkg.com/three@0.158.0/build/three.min.js"></script>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const returnedResult = params.get('result'); // 'pass' or 'fail'
+    const returnedCheckpoint = parseInt(params.get('checkpoint') || '0', 10);
+    // Fallback: if rhythm game was aborted (e.g., attempted exit), show fail message
+    try {
+      const abortCp = sessionStorage.getItem('rhythmAbortCheckpoint');
+      if (abortCp) {
+        // Clear the flag immediately
+        sessionStorage.removeItem('rhythmAbortCheckpoint');
+        // Do not alter lastUnlocked; just inform the player
+        const msgEl = document.getElementById('msg');
+  if (msgEl) { msgEl.textContent = 'Score below 700,000 — try again.'; setTimeout(() => { msgEl.textContent = ''; }, 1600); }
+      }
+    } catch (_) {}
+
+    const msg = document.getElementById('msg');
+    const progressEl = document.getElementById('progress');
+    function uiMessage(text, ms=1600){
+      msg.textContent = text || '';
+      if (text) setTimeout(() => { msg.textContent = ''; }, ms);
+    }
+
+    // Scene setup
+    const scene = new THREE.Scene();
+    // Gradient background via canvas texture
+    const bgCanvas = document.createElement('canvas');
+    bgCanvas.width = 512; bgCanvas.height = 512;
+    const bgCtx = bgCanvas.getContext('2d');
+    const grad = bgCtx.createLinearGradient(0, 0, 0, 512);
+    // More obvious blue gradient
+    grad.addColorStop(0, '#bcd9ff');   // light blue
+    grad.addColorStop(0.5, '#8fc8ff'); // vivid sky blue
+    grad.addColorStop(1, '#66b3ff');   // stronger blue
+    bgCtx.fillStyle = grad;
+    bgCtx.fillRect(0, 0, 512, 512);
+    const bgTex = new THREE.CanvasTexture(bgCanvas);
+    bgTex.colorSpace = THREE.SRGBColorSpace;
+    scene.background = bgTex;
+    // Animate background gradient between blue and purple
+    function updateBackground(nowMs) {
+      const t = nowMs * 0.00022; // slow, smooth cycle
+      const hBase = 220 + 30 * Math.sin(t); // oscillate hue between blue (~220) and purple (~250)
+      const top = `hsl(${hBase + 10}, 80%, 86%)`;
+      const mid = `hsl(${hBase}, 80%, 84%)`;
+      const bot = `hsl(${hBase - 10}, 80%, 86%)`;
+      const g = bgCtx.createLinearGradient(0, 0, 0, 512);
+      g.addColorStop(0, top);
+      g.addColorStop(0.5, mid);
+      g.addColorStop(1, bot);
+      bgCtx.fillStyle = g;
+      bgCtx.fillRect(0, 0, 512, 512);
+      bgTex.needsUpdate = true;
+      // Nudge fog toward the same hue for cohesion
+      if (scene.fog && scene.fog.color) {
+        scene.fog.color.setHSL((hBase % 360) / 360, 0.35, 0.88);
+      }
+    }
+    const camera = new THREE.PerspectiveCamera(70, window.innerWidth/window.innerHeight, 0.1, 1000);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.24;
+    document.body.appendChild(renderer.domElement);
+    // Expose renderer and scene for module scripts (e.g., environment lighting)
+    try { window.renderer = renderer; window.scene = scene; } catch (_) {}
+
+    // Depth fog for atmosphere (blue-biased)
+    scene.fog = new THREE.Fog(0xa6c7ff, 70, 230);
+
+    // Lighting
+    const hemi = new THREE.HemisphereLight(0xb3e5ff, 0x404050, 1.2);
+    scene.add(hemi);
+    const dir = new THREE.DirectionalLight(0xffffff, 1.0);
+    dir.position.set(12, 18, 10);
+    scene.add(dir);
+    const glow1 = new THREE.PointLight(0x66d1ff, 1.4, 30);
+    glow1.position.set(0, 6, 6);
+    scene.add(glow1);
+    const glow2 = new THREE.PointLight(0xff6b9b, 1.1, 28);
+    glow2.position.set(30, 7, -8);
+    scene.add(glow2);
+  const ambient = new THREE.AmbientLight(0xffffff, 0.38);
+    scene.add(ambient);
+
+    // Platforms (8 checkpoints with extra platforms between)
+    const totalCheckpoints = 8;
+    const extrasPerSegment = 1; // add one extra platform between each checkpoint
+    const platforms = [];
+    const checkpointPlatformIndices = [];
+    const platformGeo = new THREE.BoxGeometry(5, 1, 6);
+    const palette = [0x6a5acd, 0x00c2ff, 0xff6b6b, 0xffd36b, 0x7bd389, 0xc679e3];
+    const outlines = [];
+    // Sky elements
+    let skyOrb = null, skyGlow = null, skySatellites = [];
+    let px = 0, py = 0;
+    function addPlatform(colorIndex) {
+      const mat = new THREE.MeshStandardMaterial({ color: palette[colorIndex % palette.length], metalness: 0.3, roughness: 0.55 });
+      const plat = new THREE.Mesh(platformGeo, mat);
+      plat.position.set(px, py, 0);
+      plat.castShadow = false; plat.receiveShadow = true;
+      scene.add(plat);
+      platforms.push(plat);
+      const e = new THREE.EdgesGeometry(platformGeo);
+      const line = new THREE.LineSegments(e, new THREE.LineBasicMaterial({ color: 0xffffff, linewidth: 1 }));
+      line.position.copy(plat.position);
+      scene.add(line);
+      outlines.push(line);
+      return plat;
+    }
+    // Start platform
+    addPlatform(0);
+    // Build segments: for each checkpoint, add a filler platform then the checkpoint platform
+    for (let cp = 1; cp <= totalCheckpoints; cp++) {
+      // Filler platform between checkpoints (shorter gap, slight height change)
+      const fillerGap = 3.2 + (cp * 0.06);
+      px += platformGeo.parameters.width + fillerGap;
+      py += (cp % 2 === 0) ? 0.18 : -0.12;
+      addPlatform(cp);
+      // Checkpoint platform (longer gap for difficulty)
+      const cpGap = 6.0 + (cp * 0.12); // slightly reduced total distance between checkpoints
+      px += platformGeo.parameters.width + cpGap;
+      py += (cp % 3 === 0) ? -0.15 : 0.25;
+      addPlatform(cp + 1);
+      checkpointPlatformIndices.push(platforms.length - 1);
+    }
+
+    // Add a prominent glowing sky orb as a visual focal point
+    {
+      const anchor = platforms[checkpointPlatformIndices[Math.floor(checkpointPlatformIndices.length * 0.6)]];
+      skyOrb = new THREE.Mesh(
+        new THREE.SphereGeometry(3.6, 24, 24),
+        new THREE.MeshStandardMaterial({ color: 0x4a5aa0, emissive: 0x26336e, emissiveIntensity: 0.95, metalness: 0.15, roughness: 0.5 })
+      );
+      skyOrb.position.set(anchor.position.x, anchor.position.y + 10, -10);
+      skyOrb.userData.baseY = skyOrb.position.y;
+      skyOrb.userData.phase = Math.random() * Math.PI * 2;
+      scene.add(skyOrb);
+      skyGlow = new THREE.PointLight(0x4a5aa0, 1.2, 54);
+      skyGlow.position.copy(skyOrb.position).add(new THREE.Vector3(0, 0.8, 0));
+      scene.add(skyGlow);
+
+      // Add small orbiting satellites to make the sky motion more obvious
+      const satColors = [0xffd36b, 0x66d1ff, 0xff6b9b];
+      for (let i = 0; i < 3; i++) {
+        const sat = new THREE.Mesh(
+          new THREE.SphereGeometry(0.35, 16, 16),
+          new THREE.MeshStandardMaterial({ color: satColors[i], emissive: satColors[i], emissiveIntensity: 0.9, metalness: 0.0, roughness: 0.3 })
+        );
+        sat.userData.radius = 2.6 + i * 0.4;
+        sat.userData.phase = Math.random() * Math.PI * 2;
+        sat.position.copy(skyOrb.position);
+        scene.add(sat);
+        skySatellites.push(sat);
+      }
+    }
+
+    // Disappearing platforms: blink some checkpoint platforms (3rd, 6th, 8th checkpoints)
+    const blinking = [
+      checkpointPlatformIndices[2],
+      checkpointPlatformIndices[5],
+      checkpointPlatformIndices[7]
+    ];
+    const blinkers = blinking.map((idx, bIndex) => ({ idx, period: 2800 + bIndex*600, phase: Math.random()*1000, visible: true }));
+
+    // Hazards: moving bars to time through
+    const hazards = [];
+    function addHazardBox(x, y, z, w, h, d, color) {
+      const geo = new THREE.BoxGeometry(w, h, d);
+      const mat = new THREE.MeshStandardMaterial({ color, metalness: 0.2, roughness: 0.5, emissive: 0x100a12, emissiveIntensity: 0.35 });
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      scene.add(m);
+      hazards.push({ mesh: m, half: new THREE.Vector3(w/2, h/2, d/2), oscillate: null });
+      return m;
+    }
+
+    // Hazard 1: sweeping bar across checkpoint 1 platform — centered on platform
+    const p2 = platforms[checkpointPlatformIndices[0]];
+    const hz1 = addHazardBox(p2.position.x, p2.position.y + 0.8, 0, 0.5, 0.5, 5.4, 0xff6b6b);
+    // Oscillate left-right along X, centered across platform width
+    hazards[hazards.length - 1].oscillate = { axis: 'x', base: hz1.position.x, amp: 2.2, speed: 1.0 };
+
+    // Hazard 2: sliding wall between checkpoint 3 and 4 platforms (z back/forth)
+    const p4 = platforms[checkpointPlatformIndices[2]];
+    const p5plat = platforms[checkpointPlatformIndices[3]];
+    const midX = (p4.position.x + p5plat.position.x) / 2;
+    const hz2 = addHazardBox(midX, p4.position.y + 1.2, 0, 3.0, 1.0, 0.6, 0x66d1ff);
+    hazards[hazards.length - 1].oscillate = { axis: 'z', base: 0, amp: 3.2, speed: 1.4 };
+
+    // Rotating beam (spinner) on platform 3: requires timing the jump
+    const spinners = [];
+    function addSpinner(centerX, centerY, centerZ, length=5.0, thickness=0.4, color=0xffd36b) {
+      const geo = new THREE.BoxGeometry(length, thickness, thickness);
+      const mat = new THREE.MeshStandardMaterial({ color, emissive: 0x332200, emissiveIntensity: 0.7, metalness: 0.25, roughness: 0.45 });
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(centerX, centerY, centerZ);
+      scene.add(m);
+      spinners.push({ mesh: m, len: length, thick: thickness, angle: Math.random()*Math.PI*2, speed: 1.2 });
+      return m;
+    }
+    const p3 = platforms[checkpointPlatformIndices[1]];
+    // Orange moving bar (spinner) centered on platform, lowered closer to surface
+    addSpinner(p3.position.x, p3.position.y + 0.8, 0, 5.2, 0.4, 0xff8a4b);
+    // Additional spinner on platform 6 for added difficulty
+    const p6 = platforms[checkpointPlatformIndices[4]];
+    addSpinner(p6.position.x, p6.position.y + 0.9, 0, 5.4, 0.4, 0x00c2ff);
+    // New hazard: sweeping bar across platform 7 (late section)
+    const p7 = platforms[checkpointPlatformIndices[6]];
+    // Raise hazard a bit more above the platform surface to avoid visual clipping
+    const hz3 = addHazardBox(p7.position.x, p7.position.y + 1.4, 0, 4.2, 0.5, 0.5, 0xff6b9b);
+    hazards[hazards.length - 1].oscillate = { axis: 'x', base: hz3.position.x, amp: 2.4, speed: 1.1 };
+    // New spinner on platform 8 to add a final timing challenge
+    const p8 = platforms[checkpointPlatformIndices[7]];
+    addSpinner(p8.position.x, p8.position.y + 0.85, 0, 5.6, 0.35, 0xffd36b);
+
+    // Moving platforms in the middle (filler platforms): back/front and up/down
+    const movingPlatforms = [];
+    function addMovingPlatform(idx, axis, amp, speed) {
+      const plat = platforms[idx];
+      movingPlatforms.push({ idx, axis, base: plat.position[axis], amp, speed });
+    }
+    // Choose filler platforms across most checkpoints (skip very first/last for onboarding)
+    const fillerIndexes = [];
+    for (let i = 0; i < checkpointPlatformIndices.length; i++) {
+      const idx = checkpointPlatformIndices[i] - 1; // filler sits just before each checkpoint
+      if (idx >= 0) fillerIndexes.push(idx);
+    }
+    // Alternate axes and vary speeds/amps for variety; add light dual-axis on later fillers
+    fillerIndexes.forEach((idx, i) => {
+      if (i === 0 || i === fillerIndexes.length - 1) return; // keep opening/closing stable
+      const phaseSpeed = 0.9 + (i % 3) * 0.2;
+      if (i % 2 === 0) {
+        addMovingPlatform(idx, 'z', 2.6, phaseSpeed); // back/front
+      } else {
+        addMovingPlatform(idx, 'y', 1.2, phaseSpeed); // up/down
+      }
+      // Add subtle secondary motion on some later fillers for extra challenge
+      if (i >= 4 && i % 3 === 0) {
+        addMovingPlatform(idx, 'y', 0.6, phaseSpeed + 0.15);
+      }
+    });
+
+    // Bounce pad on platform 4 (assist a longer jump)
+    const bouncePads = [];
+    function addBouncePad(plat, offsetX, color=0xffd36b) {
+      const geo = new THREE.BoxGeometry(1.4, 0.2, 1.4);
+      const mat = new THREE.MeshStandardMaterial({ color, emissive: 0x332200, emissiveIntensity: 0.8, metalness: 0.2 });
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(plat.position.x + offsetX, plat.position.y + 0.6, 0);
+      scene.add(m);
+      bouncePads.push(m);
+      return m;
+    }
+    // Place bounce pad on the opposite side of the platform to avoid checkpoint overlap
+    addBouncePad(p4, -platformGeo.parameters.width/2 + 1.2);
+    // Add another bounce pad on platform 6 to assist a long jump
+    addBouncePad(p6, platformGeo.parameters.width/2 - 1.2);
+
+    // Checkpoints (8) placed near the end of mapped platforms except start
+    const checkpoints = [];
+    const flags = [];
+    for (let i=1; i<=totalCheckpoints; i++) {
+      const plat = platforms[checkpointPlatformIndices[i-1]];
+      const group = new THREE.Group();
+      group.userData.index = i;
+      group.position.set(plat.position.x + platformGeo.parameters.width/2 - 1.2, plat.position.y + 1.0, 0);
+      // Flag pole
+      const poleGeo = new THREE.CylinderGeometry(0.06, 0.06, 2.2, 16);
+      const poleMat = new THREE.MeshStandardMaterial({ color: 0xcfd8dc, metalness: 0.6, roughness: 0.35 });
+      const pole = new THREE.Mesh(poleGeo, poleMat);
+      pole.position.set(0, 1.1, 0);
+      group.add(pole);
+      // Flag cloth (animated)
+      const flagGeo = new THREE.PlaneGeometry(1.4, 0.9, 16, 8);
+      const flagMat = new THREE.MeshStandardMaterial({ color: palette[(i+2) % palette.length], side: THREE.DoubleSide, metalness: 0.2, roughness: 0.5, emissive: 0x111122, emissiveIntensity: 0.5 });
+      const flag = new THREE.Mesh(flagGeo, flagMat);
+      // Position so the left edge of the flag touches the pole
+      flag.position.set(0.76, 1.8, 0);
+      group.add(flag);
+      // Pole tip
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 12), new THREE.MeshStandardMaterial({ color: 0xffd36b, emissive: 0x332200, emissiveIntensity: 0.6 }));
+      tip.position.set(0, 2.2, 0);
+      group.add(tip);
+      scene.add(group);
+      checkpoints.push(group);
+      // Store original flag vertices for waving
+      const posAttr = flag.geometry.attributes.position;
+      const original = posAttr.array.slice();
+      flags.push({ flag, posAttr, original, phase: Math.random() * Math.PI * 2, widthHalf: 0.7, heightHalf: 0.45 });
+    }
+
+    // Floating decorative shapes removed per request
+    const decoColors = [0x66d1ff, 0xff6b9b, 0xffd36b, 0x7bd389];
+
+    // Starfield particles
+    const stars = new THREE.Group();
+    const starGeo = new THREE.SphereGeometry(0.1, 8, 8);
+    const starMats = decoColors.map(c => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.85 }));
+    for (let i=0; i<320; i++) {
+      const s = new THREE.Mesh(starGeo, starMats[i % starMats.length]);
+      s.position.set(-6 + Math.random()*px, Math.random()*12 + 2, -20 + Math.random()*40);
+      s.userData.speed = 0.25 + Math.random()*0.8;
+      s.userData.twinklePhase = Math.random() * Math.PI * 2;
+      s.userData.twinkleSpeed = 0.6 + Math.random() * 1.0;
+      stars.add(s);
+    }
+    scene.add(stars);
+
+    // Prominent sky orb for visual focus
+
+    // Player: replace box with GLTF model loaded from local file
+    const player = new THREE.Object3D();
+    scene.add(player);
+    // Expose player group globally so a module script can attach the GLB model
+    try { window.player = player; } catch (_) {}
+
+    // State
+    let lastUnlocked = 0;
+    let currentSpawn = new THREE.Vector3(platforms[0].position.x, platforms[0].position.y + 2, 0);
+    // Handle return flow
+    if (returnedCheckpoint && returnedCheckpoint > 0) {
+      if (returnedResult === 'pass') {
+        lastUnlocked = returnedCheckpoint;
+        const spawnPlat = platforms[checkpointPlatformIndices[returnedCheckpoint - 1]];
+        currentSpawn = new THREE.Vector3(spawnPlat.position.x, spawnPlat.position.y + 2, 0);
+        uiMessage(`Cleared checkpoint ${returnedCheckpoint}!`);
+      } else if (returnedResult === 'fail') {
+    uiMessage('Score below 700,000 — try again.');
+      }
+    }
+    player.position.copy(currentSpawn);
+
+    // Camera orbit parameters (mouse to rotate, wheel to zoom)
+    const camOrbit = {
+      radius: 12,
+      yaw: Math.PI * 0.15,
+      pitch: Math.PI * 0.25,
+      minPitch: -Math.PI / 2 + 0.05,
+      maxPitch: Math.PI / 2 - 0.05,
+      minRadius: 0.5,
+      maxRadius: 200,
+      sensitivity: 0.004,
+      panSensitivity: 0.002,
+      centerOffset: new THREE.Vector3(0, 0, 0)
+    };
+    let dragging = false, lastX = 0, lastY = 0, locked = false, dragMode = 'rotate';
+    const canvasEl = renderer.domElement;
+    canvasEl.addEventListener('contextmenu', (e) => e.preventDefault());
+    canvasEl.addEventListener('mousedown', (e) => {
+      dragging = true;
+      // Left-click rotates for up/down look; Shift+Left or Right-click pans
+      dragMode = (e.button === 0 && !e.shiftKey) ? 'rotate' : 'pan';
+      lastX = e.clientX; lastY = e.clientY;
+    });
+    // Pointer lock via double-click for unrestricted rotation
+    canvasEl.addEventListener('dblclick', () => {
+      if (!locked) {
+        canvasEl.requestPointerLock();
+      } else {
+        document.exitPointerLock();
+      }
+    });
+    document.addEventListener('pointerlockchange', () => {
+      locked = (document.pointerLockElement === canvasEl);
+      if (!locked) dragging = false;
+    });
+    window.addEventListener('mouseup', () => { dragging = false; });
+    window.addEventListener('mousemove', (e) => {
+      if (locked) {
+        const dx = e.movementX;
+        const dy = e.movementY;
+        camOrbit.yaw += dx * camOrbit.sensitivity;
+        camOrbit.pitch -= dy * camOrbit.sensitivity;
+      } else if (dragging) {
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        lastX = e.clientX; lastY = e.clientY;
+        if (dragMode === 'pan') {
+          // Pan the orbit center using camera basis vectors
+          const right = new THREE.Vector3();
+          const up = new THREE.Vector3();
+          right.setFromMatrixColumn(camera.matrix, 0);
+          up.setFromMatrixColumn(camera.matrix, 1);
+          const panSpeed = camOrbit.radius * camOrbit.panSensitivity;
+          camOrbit.centerOffset.addScaledVector(right, -dx * panSpeed);
+          camOrbit.centerOffset.addScaledVector(up, dy * panSpeed);
+        } else {
+          camOrbit.yaw += dx * camOrbit.sensitivity;
+          camOrbit.pitch -= dy * camOrbit.sensitivity;
+        }
+      } else {
+        return;
+      }
+      if (camOrbit.pitch < camOrbit.minPitch) camOrbit.pitch = camOrbit.minPitch;
+      if (camOrbit.pitch > camOrbit.maxPitch) camOrbit.pitch = camOrbit.maxPitch;
+    });
+    canvasEl.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const delta = Math.sign(e.deltaY);
+      camOrbit.radius += delta * 1.2;
+      if (camOrbit.radius < camOrbit.minRadius) camOrbit.radius = camOrbit.minRadius;
+      if (camOrbit.radius > camOrbit.maxRadius) camOrbit.radius = camOrbit.maxRadius;
+    }, { passive: false });
+    // View mode toggle: third-person orbit vs first-person
+    let firstPerson = false;
+    const viewToggleEl = document.getElementById('viewToggle');
+    if (viewToggleEl) {
+      viewToggleEl.addEventListener('click', () => {
+        firstPerson = !firstPerson;
+        viewToggleEl.textContent = firstPerson ? 'Third Person' : 'First Person';
+        // Hide player model in first-person to avoid clipping
+        if (player && player.userData && player.userData.model) {
+          player.userData.model.visible = !firstPerson;
+        }
+      });
+    }
+    // Mobile mode toggle and joystick
+    let mobileMode = false;
+    const mobileToggleEl = document.getElementById('mobileToggle');
+    const joystickEl = document.getElementById('joystick');
+    const stickEl = document.getElementById('stick');
+    const jumpBtn = document.getElementById('jumpBtn');
+    let queuedJump = false;
+    let joyActive = false, joyCenter = { x: 0, y: 0 }, joyVec = { x: 0, y: 0 };
+    function setMobileMode(on) {
+      mobileMode = on;
+      if (mobileToggleEl) mobileToggleEl.textContent = mobileMode ? 'Desktop Mode' : 'Mobile Mode';
+      if (joystickEl) joystickEl.style.display = mobileMode ? 'block' : 'none';
+      if (jumpBtn) jumpBtn.style.display = mobileMode ? 'block' : 'none';
+      if (!mobileMode) {
+        joyActive = false; joyVec.x = 0; joyVec.y = 0;
+        if (stickEl) { stickEl.style.left = '45px'; stickEl.style.top = '45px'; }
+      }
+    }
+    if (mobileToggleEl) {
+      mobileToggleEl.addEventListener('click', () => setMobileMode(!mobileMode));
+    }
+    // Jump button events (queue one-time jump)
+    if (jumpBtn) {
+      const triggerJump = () => { queuedJump = true; };
+      jumpBtn.addEventListener('touchstart', (e) => { e.preventDefault(); triggerJump(); }, { passive: false });
+      jumpBtn.addEventListener('mousedown', (e) => { e.preventDefault(); triggerJump(); });
+    }
+    function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+    function onJoyStart(clientX, clientY) {
+      if (!joystickEl || !stickEl) return;
+      const rect = joystickEl.getBoundingClientRect();
+      joyCenter.x = rect.left + rect.width / 2;
+      joyCenter.y = rect.top + rect.height / 2;
+      joyActive = true;
+      onJoyMove(clientX, clientY);
+    }
+    function onJoyMove(clientX, clientY) {
+      if (!joyActive || !stickEl) return;
+      const dx = clientX - joyCenter.x;
+      const dy = clientY - joyCenter.y;
+      const radius = 50;
+      const len = Math.hypot(dx, dy);
+      const nx = len > 0 ? dx / len : 0;
+      const ny = len > 0 ? dy / len : 0;
+      const mag = clamp(len / radius, 0, 1);
+      joyVec.x = nx * mag;
+      joyVec.y = ny * mag;
+      const sx = clamp(dx, -radius, radius);
+      const sy = clamp(dy, -radius, radius);
+      stickEl.style.left = `${45 + sx}px`;
+      stickEl.style.top = `${45 + sy}px`;
+    }
+    function onJoyEnd() {
+      joyActive = false;
+      joyVec.x = 0; joyVec.y = 0;
+      if (stickEl) { stickEl.style.left = '45px'; stickEl.style.top = '45px'; }
+    }
+    if (joystickEl) {
+      joystickEl.addEventListener('touchstart', (e) => { e.preventDefault(); const t = e.changedTouches[0]; onJoyStart(t.clientX, t.clientY); }, { passive: false });
+      joystickEl.addEventListener('touchmove', (e) => { e.preventDefault(); const t = e.changedTouches[0]; onJoyMove(t.clientX, t.clientY); }, { passive: false });
+      joystickEl.addEventListener('touchend', (e) => { e.preventDefault(); onJoyEnd(); }, { passive: false });
+      // Desktop fallback for testing
+      joystickEl.addEventListener('mousedown', (e) => { e.preventDefault(); onJoyStart(e.clientX, e.clientY); });
+    }
+    window.addEventListener('mousemove', (e) => { if (joyActive) onJoyMove(e.clientX, e.clientY); });
+    window.addEventListener('mouseup', onJoyEnd);
+    function updateCamera() {
+      const cp = Math.cos(camOrbit.pitch);
+      const sp = Math.sin(camOrbit.pitch);
+      const cy = Math.cos(camOrbit.yaw);
+      const sy = Math.sin(camOrbit.yaw);
+      const centerX = player.position.x + camOrbit.centerOffset.x;
+      const centerY = player.position.y + camOrbit.centerOffset.y;
+      const centerZ = player.position.z + camOrbit.centerOffset.z;
+      if (firstPerson) {
+        const eyeY = centerY + 1.6; // eye height above player position
+        camera.position.set(centerX, eyeY, centerZ);
+        camera.lookAt(centerX + cp * cy, eyeY + sp, centerZ + cp * sy);
+      } else {
+        const offX = camOrbit.radius * cp * cy;
+        const offZ = camOrbit.radius * cp * sy;
+        const offY = camOrbit.radius * sp;
+        camera.position.set(centerX + offX, centerY + offY, centerZ + offZ);
+        camera.lookAt(centerX, centerY, centerZ);
+      }
+    }
+    updateCamera();
+
+    // Controls
+    const keys = new Set();
+    window.addEventListener('keydown', (e) => { keys.add(e.code); });
+    window.addEventListener('keyup', (e) => { keys.delete(e.code); });
+
+    // Physics
+    const velocity = new THREE.Vector3(0, 0, 0);
+    const speed = 7.0; // units/sec
+    const gravity = -25.0; // units/sec^2
+    const jumpImpulse = 10.0;
+    let onGround = false;
+
+    function respawn() {
+      const platIndex = lastUnlocked === 0 ? 0 : checkpointPlatformIndices[lastUnlocked - 1];
+      const plat = platforms[platIndex];
+      currentSpawn.set(plat.position.x, plat.position.y + 2, 0);
+      player.position.copy(currentSpawn);
+      velocity.set(0, 0, 0);
+      uiMessage(`Respawn at checkpoint ${lastUnlocked}`);
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyR') respawn();
+    });
+
+    function aabbIntersect(pos, half, box) {
+      const bx = box.position.x, by = box.position.y, bz = box.position.z;
+      const hw = platformGeo.parameters.width/2;
+      const hh = 0.5; // half height of platform
+      const hd = platformGeo.parameters.depth/2;
+      return Math.abs(pos.x - bx) <= (half.x + hw) &&
+             Math.abs(pos.y - by) <= (half.y + hh) &&
+             Math.abs(pos.z - bz) <= (half.z + hd);
+    }
+
+    function hazardIntersect(pos, half, hazard) {
+      const m = hazard.mesh;
+      const bx = m.position.x, by = m.position.y, bz = m.position.z;
+      const hw = hazard.half.x, hh = hazard.half.y, hd = hazard.half.z;
+      return Math.abs(pos.x - bx) <= (half.x + hw) &&
+             Math.abs(pos.y - by) <= (half.y + hh) &&
+             Math.abs(pos.z - bz) <= (half.z + hd);
+    }
+
+    // Spinner collision: distance from player to rotating beam segment in XZ plane
+    function distPointToSegment2D(px, pz, ax, az, bx, bz) {
+      const vx = bx - ax, vz = bz - az;
+      const wx = px - ax, wz = pz - az;
+      const c1 = vx*wx + vz*wz;
+      if (c1 <= 0) return Math.hypot(px - ax, pz - az);
+      const c2 = vx*vx + vz*vz;
+      if (c2 <= c1) return Math.hypot(px - bx, pz - bz);
+      const t = c1 / c2;
+      const sx = ax + t*vx, sz = az + t*vz;
+      return Math.hypot(px - sx, pz - sz);
+    }
+
+    function launchRhythm(checkpointIndex) {
+      const qp = new URLSearchParams({
+        players: '1',
+        song: 'random',
+        autostart: '1',
+        return: 'obby.html',
+        checkpoint: String(checkpointIndex)
+      });
+      window.location.href = `index.html?${qp.toString()}`;
+    }
+
+    function updateProgressUI() {
+      progressEl.textContent = `Checkpoint: ${lastUnlocked} / ${totalCheckpoints}`;
+    }
+    updateProgressUI();
+
+    // Collider half-extents remain the same for gameplay/physics
+    const playerHalf = new THREE.Vector3(0.5, 1.0, 0.5);
+    let prevTime = performance.now();
+    function tick(now) {
+      const dt = Math.min(0.033, (now - prevTime) / 1000);
+      prevTime = now;
+
+      // Animate background hue (blue ↔ purple)
+      updateBackground(now);
+
+      // Animate moving platforms before collision checks
+      for (const mp of movingPlatforms) {
+        const t = now * 0.001 * mp.speed;
+        const o = Math.sin(t) * mp.amp;
+        const plat = platforms[mp.idx];
+        plat.position[mp.axis] = mp.base + o;
+        const edge = outlines[mp.idx];
+        if (edge) edge.position.copy(plat.position);
+      }
+
+      // Input (W forward, S backward, A left, D right)
+      let forwardAmt = (keys.has('KeyW') ? 1 : 0) + (keys.has('KeyS') ? -1 : 0);
+      let strafeAmt  = (keys.has('KeyD') ? 1 : 0) + (keys.has('KeyA') ? -1 : 0);
+      // Mobile joystick overrides keyboard when active
+      if (mobileMode && joyActive) {
+        const joyForward = -joyVec.y; // up is forward
+        const joyStrafe = joyVec.x;   // right is strafe right
+        forwardAmt = joyForward;
+        strafeAmt = joyStrafe;
+      }
+      if (forwardAmt !== 0 || strafeAmt !== 0) {
+        let forwardDir;
+        if (firstPerson) {
+          // Camera-relative forward (use yaw)
+          forwardDir = new THREE.Vector3(Math.cos(camOrbit.yaw), 0, Math.sin(camOrbit.yaw));
+        } else {
+          // Model-relative forward
+          forwardDir = new THREE.Vector3(1, 0, 0);
+          if (player && player.children && player.children.length > 0) {
+            const mdl = player.children[0];
+            forwardDir = mdl.getWorldDirection(new THREE.Vector3());
+          }
+          forwardDir.y = 0;
+        }
+        forwardDir.normalize();
+        // Right vector: use forward × up to ensure D = right, A = left
+        const rightDir = new THREE.Vector3().crossVectors(forwardDir, new THREE.Vector3(0, 1, 0)).normalize();
+        const move = new THREE.Vector3()
+          .addScaledVector(forwardDir, forwardAmt)
+          .addScaledVector(rightDir, strafeAmt);
+        if (move.lengthSq() > 1e-6) move.normalize();
+        player.position.addScaledVector(move, speed * dt);
+      }
+
+      // Gravity
+      velocity.y += gravity * dt;
+      player.position.y += velocity.y * dt;
+
+      // Ground/platform collision
+      onGround = false;
+      for (let pi=0; pi<platforms.length; pi++) {
+        const plat = platforms[pi];
+        // Skip collision when platform is invisible (blink mechanic)
+        const isBlinking = blinkers.find(b => b.idx === pi);
+        if (isBlinking && !isBlinking.visible) continue;
+        if (aabbIntersect(player.position, playerHalf, plat)) {
+          const topY = plat.position.y + 0.5 + playerHalf.y;
+          if (player.position.y < topY) {
+            player.position.y = topY;
+            velocity.y = 0;
+            onGround = true;
+          }
+        }
+      }
+
+      // Hazard movement and collision
+      for (const hz of hazards) {
+        if (hz.oscillate) {
+          const t = now * 0.001 * hz.oscillate.speed;
+          const o = Math.sin(t) * hz.oscillate.amp;
+          if (hz.oscillate.axis === 'y') hz.mesh.position.y = hz.oscillate.base + o;
+          else if (hz.oscillate.axis === 'z') hz.mesh.position.z = hz.oscillate.base + o;
+          else if (hz.oscillate.axis === 'x') hz.mesh.position.x = hz.oscillate.base + o;
+        }
+        if (hazardIntersect(player.position, playerHalf, hz)) {
+          // Simple penalty: knock back slightly and reset to spawn
+          respawn();
+          uiMessage('Ouch! Watch the moving bars.');
+          break;
+        }
+      }
+
+      // Spinner update and collision (tightened thresholds to avoid false hits)
+      for (const sp of spinners) {
+        sp.angle += sp.speed * dt;
+        sp.mesh.rotation.y = sp.angle;
+        // Compute endpoints in XZ plane around center
+        const cx = sp.mesh.position.x, cz = sp.mesh.position.z;
+        const half = sp.len / 2;
+        const dirx = Math.cos(sp.angle), dirz = Math.sin(sp.angle);
+        const ax = cx - half * dirx, az = cz - half * dirz;
+        const bx = cx + half * dirx, bz = cz + half * dirz;
+        const dist = distPointToSegment2D(player.position.x, player.position.z, ax, az, bx, bz);
+        // Require vertical overlap within practical contact range
+        const nearHeight = Math.abs(player.position.y - sp.mesh.position.y) <= (playerHalf.y + sp.thick/2 - 0.05);
+        // Require horizontal proximity close to beam thickness
+        if (nearHeight && dist <= (sp.thick/2 + 0.10)) {
+          respawn();
+          uiMessage('Spinner got you! Time your pass.');
+          break;
+        }
+      }
+
+      // Wind zone: push the player sideways in a region near checkpoint 4 platform
+      const windCenterX = platforms[checkpointPlatformIndices[3]].position.x + 0;
+      const windZone = { minX: windCenterX - 3.5, maxX: windCenterX + 3.5, minZ: -2.5, maxZ: 2.5, minY: platforms[checkpointPlatformIndices[3]].position.y + 0.5, maxY: platforms[checkpointPlatformIndices[3]].position.y + 3.5 };
+      const inWind = player.position.x >= windZone.minX && player.position.x <= windZone.maxX &&
+                     player.position.z >= windZone.minZ && player.position.z <= windZone.maxZ &&
+                     player.position.y >= windZone.minY && player.position.y <= windZone.maxY;
+      if (inWind) {
+        velocity.x += 6.0 * dt; // push to the right
+      }
+
+      // Second wind zone near checkpoint 7 platform pushing left for variety
+      const windCenterX2 = platforms[checkpointPlatformIndices[6]].position.x + 0;
+      const windZone2 = { minX: windCenterX2 - 3.2, maxX: windCenterX2 + 3.2, minZ: -2.5, maxZ: 2.5, minY: platforms[checkpointPlatformIndices[6]].position.y + 0.5, maxY: platforms[checkpointPlatformIndices[6]].position.y + 3.2 };
+      const inWind2 = player.position.x >= windZone2.minX && player.position.x <= windZone2.maxX &&
+                      player.position.z >= windZone2.minZ && player.position.z <= windZone2.maxZ &&
+                      player.position.y >= windZone2.minY && player.position.y <= windZone2.maxY;
+      if (inWind2) {
+        velocity.x -= 5.5 * dt; // push to the left
+      }
+
+      // Bounce pad boost
+      if (onGround) {
+        for (const bp of bouncePads) {
+          const d = player.position.distanceTo(bp.position);
+          if (d < 1.2) {
+            velocity.y = Math.max(velocity.y, 12.0);
+            onGround = false;
+            uiMessage('Boost!');
+            break;
+          }
+        }
+      }
+
+      // Jump (keyboard Space or mobile jump button)
+      if ((keys.has('Space') || queuedJump) && onGround) {
+        velocity.y = jumpImpulse;
+        onGround = false;
+      }
+      queuedJump = false; // consume queued jump each frame
+
+      // Fall reset
+      if (player.position.y < -20) respawn();
+
+      // Camera update handled via updateCamera()
+
+      // Platform color cycling animation
+      for (let i = 0; i < platforms.length; i++) {
+        const mat = platforms[i].material;
+        const h = (now * 0.00015 + i * 0.13) % 1; // subtle hue drift per platform
+        mat.color.setHSL(h, 0.65, 0.55);
+        // add gentle emissive tint for glow-like feel
+        if (mat.emissive) mat.emissive.setHSL(h, 0.55, 0.25);
+      }
+
+      // Decorative animations removed per request
+      // Flag waving animation
+      for (let i=0; i<flags.length; i++) {
+        const f = flags[i];
+        const arr = f.posAttr.array;
+        const orig = f.original;
+        const w2 = f.widthHalf; // 0.7
+        const h2 = f.heightHalf; // 0.45
+        for (let j = 0; j < arr.length; j += 3) {
+          const x = orig[j];
+          const y = orig[j + 1];
+          const z = orig[j + 2];
+          // u=0 at left edge (pinned to pole), u=1 at right edge (free to wave)
+          const u = (x + w2) / (2 * w2);
+          const wave = Math.sin((now * 0.003 + f.phase) + (x + w2) * 3.5) * 0.06 * u;
+          arr[j] = x;
+          arr[j + 1] = y;
+          arr[j + 2] = z + wave;
+        }
+        f.posAttr.needsUpdate = true;
+      }
+      // Starfield drift
+      stars.children.forEach(s => {
+        // Drift forward and wrap
+        s.position.z += s.userData.speed * dt * 5;
+        if (s.position.z > 25) s.position.z = -25;
+        // Twinkle opacity and subtle scale pulse
+        const tw = 0.5 + 0.5 * Math.sin(now * 0.001 * s.userData.twinkleSpeed + s.userData.twinklePhase);
+        s.material.opacity = 0.45 + 0.55 * tw;
+        const sc = 0.85 + 0.30 * tw;
+        s.scale.set(sc, sc, sc);
+      });
+
+      // Sky orb gentle bob and stronger glow tint; animate satellites
+      if (skyOrb) {
+        const tOrb = now * 0.001;
+        skyOrb.position.y = skyOrb.userData.baseY + Math.sin(tOrb + skyOrb.userData.phase) * 1.2;
+        skyOrb.rotation.y += 0.12 * dt;
+        // Color oscillation for a vivid glow
+        const h = 0.62 + 0.06 * Math.sin(tOrb * 0.3); // blue↔purple
+        if (skyOrb.material.emissive) skyOrb.material.emissive.setHSL(h, 0.65, 0.42);
+        if (skyGlow) {
+          skyGlow.position.copy(skyOrb.position).add(new THREE.Vector3(0, 0.8, 0));
+          skyGlow.intensity = 1.0 + 0.4 * Math.sin(tOrb * 1.4);
+        }
+        // Animate satellites orbiting around the sky orb
+        if (skySatellites && skySatellites.length) {
+          for (let i = 0; i < skySatellites.length; i++) {
+            const sat = skySatellites[i];
+            const r = sat.userData.radius;
+            const s = 0.8 + i * 0.25; // speed variance
+            const x = Math.cos(tOrb * s + sat.userData.phase) * r;
+            const z = Math.sin(tOrb * (s + 0.1) + sat.userData.phase) * r;
+            sat.position.set(
+              skyOrb.position.x + x,
+              skyOrb.position.y + 0.3 * Math.sin(tOrb * (s + 0.5) + sat.userData.phase),
+              skyOrb.position.z + z
+            );
+            // Subtle pulsing
+            if (sat.material && sat.material.emissiveIntensity !== undefined) {
+              const pulse = 0.7 + 0.3 * Math.sin(tOrb * (1.2 + i * 0.4));
+              sat.material.emissiveIntensity = pulse;
+            }
+          }
+        }
+      }
+
+      // Blinking platforms visibility toggle
+      for (const bl of blinkers) {
+        const plat = platforms[bl.idx];
+        const edge = outlines[bl.idx];
+        const t = (now + bl.phase) % bl.period;
+        bl.visible = t < bl.period * 0.6; // 60% visible, 40% invisible
+        plat.visible = bl.visible;
+        if (edge) edge.visible = bl.visible;
+      }
+
+      // Checkpoint triggers
+      for (const cp of checkpoints) {
+        const d = player.position.distanceTo(cp.position);
+        if (d < 1.2) {
+          const idx = cp.userData.index;
+          // Only trigger if not already unlocked
+          if (idx === lastUnlocked + 1) {
+            // At final checkpoint, show Pass! instead of launching rhythm
+            if (idx === totalCheckpoints) {
+              lastUnlocked = idx;
+              updateProgressUI();
+              uiMessage('Pass! 🎉', 2500);
+              return; // finish
+            } else {
+              // Launch rhythm game for earlier checkpoints
+              uiMessage(`Checkpoint ${idx} reached! Starting rhythm game...`, 1000);
+              setTimeout(() => launchRhythm(idx), 250);
+              return; // stop tick while navigating
+            }
+          }
+        }
+      }
+
+      updateCamera();
+      renderer.render(scene, camera);
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+
+    // When returning with pass, unlock and update UI
+    if (lastUnlocked > 0) updateProgressUI();
+
+    // Resize
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.module.js"
+      }
+    }
+  </script>
+  <script type="module">
+    import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.158.0/examples/jsm/loaders/GLTFLoader.js';
+    import { RoomEnvironment } from 'https://cdn.jsdelivr.net/npm/three@0.158.0/examples/jsm/environments/RoomEnvironment.js';
+    import { Box3, Vector3, Color, PMREMGenerator } from 'three';
+    const playerRoot = window.player;
+    // Apply neutral environment lighting for stronger specular highlights
+    if (window.renderer && window.scene) {
+      const pmrem = new PMREMGenerator(window.renderer);
+      const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      window.scene.environment = envTex;
+      pmrem.dispose();
+    }
+    if (playerRoot) {
+      const loader = new GLTFLoader();
+      loader.load('3D-model.glb', (gltf) => {
+        const model = gltf.scene;
+        model.traverse((obj) => {
+          if (obj.isMesh) {
+            obj.castShadow = false;
+            obj.receiveShadow = false;
+            const m = obj.material;
+            if (m && m.isMeshStandardMaterial) {
+              m.metalness = Math.min(0.35, Math.max(0, m.metalness * 0.6));
+              m.roughness = 0.64;
+              m.emissive = new Color(0x505050);
+              m.emissiveIntensity = 0.5;
+              m.envMapIntensity = 1.05;
+              if (m.color) {
+                m.color.offsetHSL(0, 0, 0.04);
+              }
+              m.needsUpdate = true;
+            }
+          }
+        });
+        // Compute bounds and scale, then center and lift so feet sit on platform
+        let box = new Box3().setFromObject(model);
+        const size = new Vector3(); box.getSize(size);
+        const targetH = 3.0; // larger character height
+        const scale = size.y > 0.0001 ? targetH / size.y : 1.0;
+        model.scale.setScalar(scale);
+        // Recompute bounds after scaling and center model at origin
+        box = new Box3().setFromObject(model);
+        const center = new Vector3(); box.getCenter(center);
+        model.position.sub(center);
+        // Lift model so feet align with player's collider bottom (playerHalf.y = 1.0)
+        const halfH = (box.max.y - box.min.y) / 2;
+        model.position.y += (halfH - 1.0);
+        // Rotate 90 degrees around Y to adjust facing
+        model.rotation.y = Math.PI / 2;
+        // Keep a reference to the model for visibility toggling
+        try { playerRoot.userData.model = model; } catch (_) {}
+        playerRoot.add(model);
+      }, undefined, (err) => {
+        console.error('GLB load failed', err);
+      });
+    }
+  </script>
+</body>
+</html>

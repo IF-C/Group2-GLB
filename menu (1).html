@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>APT Menu</title>
+    <link rel="stylesheet" href="style.css?v=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        /* Make the song label text smaller so it fits the circle */
+        #imagineStart {
+            font-size: 18px;
+        }
+        /* Arrow buttons and song picker layout */
+        .song-picker {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            margin-top: 8px;
+        }
+        .arrow-btn {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border: 2px solid #fff;
+            background: transparent;
+        }
+        .arrow-btn:focus { outline: none; }
+        .arrow-btn.arrow-left::before,
+        .arrow-btn.arrow-right::before {
+            content: "";
+            display: block;
+            width: 0;
+            height: 0;
+            border-style: solid;
+        }
+        .arrow-btn.arrow-left::before {
+            border-width: 10px 14px 10px 0;
+            border-color: transparent #ffffff transparent transparent;
+        }
+        .arrow-btn.arrow-right::before {
+            border-width: 10px 0 10px 14px;
+            border-color: transparent transparent transparent #ffffff;
+        }
+        /* Instructions modal */
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.6);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+        .modal-overlay.show { display: flex; }
+        .modal {
+            background: #111;
+            color: #fff;
+            border: 1px solid #444;
+            border-radius: 12px;
+            max-width: 720px;
+            width: 92%;
+            padding: 20px 24px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+        }
+        .modal h2 { margin-top: 0; }
+        .modal ul { margin: 8px 0 0 18px; }
+        .modal .actions { display: flex; justify-content: flex-end; margin-top: 16px; }
+        .close-btn { border: 1px solid #fff; background: transparent; color: #fff; padding: 8px 14px; border-radius: 8px; }
+        .menu-actions { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 16px; }
+        /* Top-right Instructions button */
+        #instructionsBtn {
+            position: fixed;
+            top: 12px;
+            right: 12px;
+            z-index: 900; /* below modal overlay (1000) */
+        }
+    </style>
+</head>
+<body>
+    <h1 class="title">Game Menu</h1>
+
+    <div class="mode-select" aria-label="Mode select">
+        <button id="menuMode1" class="seg-btn large">1 Player</button>
+        <button id="menuMode2" class="seg-btn large">2 Players</button>
+    </div>
+
+    <div class="song-picker" aria-label="Song picker">
+        <button id="prevSong" class="arrow-btn arrow-left" aria-label="Previous song"></button>
+            <button id="imagineStart" class="apt-big-btn" aria-label="Start selected song">Bones</button>
+        <button id="nextSong" class="arrow-btn arrow-right" aria-label="Next song"></button>
+    </div>
+
+    <button id="instructionsBtn" class="seg-btn large" aria-label="Instructions">Instructions</button>
+
+    <!-- Instructions Modal -->
+    <div id="instructionsOverlay" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="instructionsTitle">
+        <div class="modal">
+            <h2 id="instructionsTitle">How to Play</h2>
+            <p>Select mode, pick a song, then press the big circle to start.</p>
+            <h3>Controls</h3>
+            <ul>
+                <li>1 Player: use <code>d</code> for taps and holds; press <code>d + f</code> together for chords.</li>
+                <li>2 Players: Player 1 uses <code>d</code>/<code>f</code> (chords with both), Player 2 uses <code>j</code>/<code>k</code> (chords with both). Holds: P1 hold <code>d</code>, P2 hold <code>k</code>.</li>
+            </ul>
+            <h3>Judgments & Scoring</h3>
+            <ul>
+                <li>Perfect and Excellent appear on screen; Bad/Miss are silent.</li>
+                <li>Bad only counts for late hits after the line and breaks combo.</li>
+                <li>Miss breaks combo. Holds score on the head only.</li>
+                <li>Accuracy Score = 900,000 x [(Count of Perfects) + (Count of Goods x 0.65)] / Total Note Count</li>
+                <li>Combo Bonus = 100,000 x Highest Achieved Combo / Total Note Count</li>
+                <li>Total Score = Accuracy Score + Combo Bonus</li>
+            </ul>
+            <h3>Tips</h3>
+            <ul>
+                <li>Aim near the line for Excellent, right on for Perfect.</li>
+                <li>Release holds close to the tail end; early releases are penalized.</li>
+            </ul>
+            <div class="actions">
+                <button id="closeInstructions" class="close-btn" aria-label="Close">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    (function() {
+        const m1 = document.getElementById('menuMode1');
+        const m2 = document.getElementById('menuMode2');
+
+        function setActive(n) {
+            localStorage.setItem('numPlayers', String(n));
+            m1.classList.toggle('active', n === 1);
+            m2.classList.toggle('active', n === 2);
+        }
+
+        // Initialize from stored preference
+        const stored = parseInt(localStorage.getItem('numPlayers') || '1', 10);
+        setActive(stored === 2 ? 2 : 1);
+
+        m1.addEventListener('click', () => setActive(1));
+        m2.addEventListener('click', () => setActive(2));
+        // Removed dedicated APT start button; use arrows to switch and circle to start
+
+        // Song switching via arrows
+        const imagine = document.getElementById('imagineStart');
+        const prevSong = document.getElementById('prevSong');
+        const nextSong = document.getElementById('nextSong');
+
+        const songs = [
+            { label: 'APT', file: 'musicapt.mp3', level: 1 },
+            { label: 'Bones', file: 'Imagine_Dragons_-_Bones_(mp3.pm).mp3', level: 2 },
+            { label: 'Call Me Maybe', file: 'Call_Me_Maybe.mp3', level: 2 },
+            { label: 'Shake It Off', file: 'Shake_It_Off.mp3', level: 3 },
+            { label: 'Faded', file: 'Alan Walker - Faded.mp3', level: 3 },
+            { label: 'Carmen Act 1 Prelude', file: 'Carmen.mp3', level: 4 },
+        ];
+
+        // Initialize selected song
+        let currentIndex = 0;
+        const storedSong = localStorage.getItem('selectedSong');
+        if (storedSong) {
+            const idx = songs.findIndex(s => s.file === storedSong);
+            if (idx >= 0) currentIndex = idx;
+        }
+
+        function applySelection() {
+            const s = songs[currentIndex];
+            const levelNames = { 1: 'Easy', 2: 'Normal', 3: 'Hard', 4: 'Nightmare' };
+            const label = levelNames[s.level] || `Level ${s.level}`;
+            imagine.textContent = `${s.label} (${label})`;
+            localStorage.setItem('selectedSong', s.file);
+        }
+        applySelection();
+
+        prevSong.addEventListener('click', () => {
+            currentIndex = (currentIndex - 1 + songs.length) % songs.length;
+            applySelection();
+        });
+        nextSong.addEventListener('click', () => {
+            currentIndex = (currentIndex + 1) % songs.length;
+            applySelection();
+        });
+
+        imagine.addEventListener('click', () => {
+            // Start game with currently selected song
+            window.location.href = 'index.html';
+        });
+
+        // Instructions modal wiring
+        const instructionsBtn = document.getElementById('instructionsBtn');
+        const instructionsOverlay = document.getElementById('instructionsOverlay');
+        const closeInstructions = document.getElementById('closeInstructions');
+        instructionsBtn.addEventListener('click', () => {
+            instructionsOverlay.classList.add('show');
+        });
+        closeInstructions.addEventListener('click', () => {
+            instructionsOverlay.classList.remove('show');
+        });
+        instructionsOverlay.addEventListener('click', (e) => {
+            if (e.target === instructionsOverlay) instructionsOverlay.classList.remove('show');
+        });
+    })();
+    </script>
+</body>
+</html>

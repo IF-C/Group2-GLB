@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>3D music obby — Start</title>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&family=Montserrat:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg1: #b4dcff;
+      --bg2: #8fc8ff;
+      --card-bg: rgba(255,255,255,0.14);
+      --card-border: rgba(255,255,255,0.28);
+      --text: #1b2a41;
+      --accent1: #6a5acd; /* slate blue */
+      --accent2: #00c2ff; /* cyan */
+      --accent3: #ffd36b; /* gold */
+      --accent4: #ff6b9b; /* pink */
+      --btn-bg: linear-gradient(135deg, #6a5acd, #00c2ff);
+      --btn-bg-2: linear-gradient(135deg, #ff6b9b, #ffd36b);
+    }
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: 'Poppins', 'Montserrat', system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      color: var(--text);
+      background: linear-gradient(160deg, var(--bg1), var(--bg2));
+      display: grid;
+      place-items: center;
+    }
+    .container {
+      width: min(920px, 92vw);
+      padding: 28px;
+      border-radius: 18px;
+      backdrop-filter: saturate(1.2) blur(6px);
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      box-shadow: 0 18px 50px rgba(0,0,0,0.22);
+    }
+    .title {
+      margin: 0 0 6px 0;
+      font-size: clamp(28px, 6vw, 42px);
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      background: linear-gradient(90deg, var(--accent1), var(--accent2));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .subtitle { margin: 0 0 18px 0; font-size: 16px; opacity: 0.85; }
+    .cards { display: grid; grid-template-columns: 1fr; gap: 16px; }
+    @media (min-width: 760px) { .cards { grid-template-columns: 1fr 1fr; } }
+    .card {
+      background: rgba(255,255,255,0.16);
+      border: 1px solid rgba(255,255,255,0.28);
+      border-radius: 14px;
+      padding: 16px 18px;
+      box-shadow: 0 10px 26px rgba(0,0,0,0.18);
+    }
+    .card h3 { margin: 0 0 10px 0; font-size: 18px; font-weight: 700; }
+    .tasks { list-style: none; padding: 0; margin: 0; }
+    .tasks li {
+      margin: 8px 0;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(255,255,255,0.22);
+      border: 1px solid rgba(255,255,255,0.28);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.35);
+    }
+    .accent { font-weight: 700; color: var(--accent1); }
+    .accent2 { font-weight: 700; color: var(--accent2); }
+    .accent3 { font-weight: 700; color: var(--accent3); }
+    .accent4 { font-weight: 700; color: var(--accent4); }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
+    .btn {
+      padding: 12px 18px;
+      border-radius: 12px;
+      border: 0;
+      color: #fff;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      cursor: pointer;
+      box-shadow: 0 10px 22px rgba(0, 0, 0, 0.25);
+      transition: transform 120ms ease, box-shadow 120ms ease, filter 120ms ease;
+    }
+    .btn:hover { transform: translateY(-1px); filter: brightness(1.05); box-shadow: 0 14px 28px rgba(0,0,0,0.28); }
+    .btn:active { transform: translateY(0); filter: brightness(0.98); }
+    .btn-primary { background: var(--btn-bg); }
+    .btn-secondary { background: var(--btn-bg-2); }
+    .footer { margin-top: 12px; font-size: 13px; opacity: 0.75; }
+    /* Modal */
+    .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.35); display: none; place-items: center; z-index: 100; }
+    .modal {
+      width: min(680px, 92vw);
+      background: rgba(255,255,255,0.95);
+      color: #1b2a41;
+      border-radius: 14px;
+      padding: 18px 20px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.35);
+      border: 1px solid rgba(0,0,0,0.12);
+    }
+    .modal h2 { margin: 0 0 8px 0; font-size: 22px; }
+    .modal p { margin: 8px 0; }
+    .modal .close { margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <main class="container" aria-label="Start">
+    <h1 class="title">3D music obby — Quest Briefing</h1>
+    <p class="subtitle">Beat the game by clearing checkpoints and surviving obstacles. Ready?</p>
+    <section class="cards">
+      <article class="card" aria-label="Objectives">
+        <h3>Objectives</h3>
+        <ul class="tasks">
+          <li>Reach <span class="accent3">8</span> checkpoints scattered across platforms.</li>
+          <li>At checkpoints <span class="accent">1–7</span>, clear the rhythm challenge with a score ≥ <span class="accent3">700,000</span>.</li>
+          <li>Avoid hazards: <span class="accent2">moving bars</span>, <span class="accent2">spinners</span>, and <span class="accent2">wind zones</span>.</li>
+          <li>Use <span class="accent3">bounce pads</span> to cross long gaps.</li>
+          <li>Reach the final checkpoint (<span class="accent4">8</span>) to win 🎉.</li>
+        </ul>
+      </article>
+      <article class="card" aria-label="Controls">
+        <h3>Controls</h3>
+        <ul class="tasks">
+          <li><span class="accent">WASD</span> to move, <span class="accent3">Space</span> to jump, <span class="accent4">R</span> to respawn.</li>
+          <li>Left-drag to look; <span class="accent2">Shift+drag</span> or right-drag to pan camera.</li>
+          <li>Mouse wheel to zoom; double-click canvas toggles pointer lock.</li>
+          <li>Toggle <span class="accent">First Person</span> / <span class="accent">Third Person</span> in HUD.</li>
+          <li>Enable <span class="accent3">Mobile Mode</span> for joystick + jump button.</li>
+        </ul>
+      </article>
+    </section>
+    <div class="actions">
+      <button class="btn btn-primary" id="startBtn" aria-label="Start Game">Start Game</button>
+      <button class="btn btn-secondary" id="howBtn" aria-label="How to Play">Instructions</button>
+    </div>
+    <p class="footer">Tip: Score <span class="accent3">≥ 700,000</span> at each rhythm checkpoint to unlock the next.</p>
+  </main>
+
+  <div id="overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal">
+      <h2 id="modalTitle">Instructions</h2>
+      <p>Click <strong>Start Game</strong> to enter the obby. Reach checkpoints to trigger rhythm challenges. Score ≥ <strong>700,000</strong> to clear and unlock the next checkpoint. Avoid hazards and time your jumps!</p>
+      <p>In-game HUD lets you switch <strong>First Person</strong>/<strong>Third Person</strong> and enable <strong>Mobile Mode</strong> for touch controls.</p>
+      <button class="btn btn-primary close" id="closeBtn" aria-label="Close">Close</button>
+    </div>
+  </div>
+
+  <script>
+    const startBtn = document.getElementById('startBtn');
+    const howBtn = document.getElementById('howBtn');
+    const overlay = document.getElementById('overlay');
+    const closeBtn = document.getElementById('closeBtn');
+    if (startBtn) startBtn.addEventListener('click', () => { window.location.href = 'obby.html'; });
+    if (howBtn && overlay) howBtn.addEventListener('click', () => { overlay.style.display = 'grid'; });
+    if (closeBtn && overlay) closeBtn.addEventListener('click', () => { overlay.style.display = 'none'; });
+    if (overlay) overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.style.display = 'none'; });
+  </script>
+</body>
+</html>

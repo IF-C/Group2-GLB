@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Rhythm Game</title>
+    <link rel="stylesheet" href="style.css?v=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+    <h1 class="title">Rhythm Game</h1>
+    <div class="mode-select" aria-label="Mode select">
+        <button id="mode1" class="seg-btn active">1 Player</button>
+        <button id="mode2" class="seg-btn">2 Players</button>
+    </div>
+    <div class="scores">
+        <div id="score1">Player 1 Score: 0</div>
+        <div id="combo1">Player 1 Combo: 0</div>
+        <div id="score2">Player 2 Score: 0</div>
+        <div id="combo2">Player 2 Combo: 0</div>
+    </div>
+     <canvas id="gameCanvas" width="800" height="600"></canvas>
+    <!-- Mobile touch keys for note input -->
+    <div id="mobileKeys" class="mobile-keys" aria-label="Mobile keys" style="display:none">
+        <button id="keyD" class="key-btn p1" data-key="d" aria-label="P1 Left">D</button>
+        <button id="keyF" class="key-btn p1" data-key="f" aria-label="P1 Right">F</button>
+        <button id="keyJ" class="key-btn p2" data-key="j" aria-label="P2 Left">J</button>
+        <button id="keyK" class="key-btn p2" data-key="k" aria-label="P2 Right">K</button>
+    </div>
+    <div class="controls">
+        <button id="startButton">Start Game</button>
+        <button id="stopButton">Stop</button>
+        <button id="resumeButton">Resume</button>
+    </div>
+     <audio id="song" preload="auto" src="musicapt.mp3"></audio>
+     <script src="script.js"></script>
+    </body>
+</html>
